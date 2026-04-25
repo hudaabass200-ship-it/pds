@@ -12,6 +12,8 @@ import Markdown from 'react-markdown';
 
 export default function App() {
   const [file, setFile] = useState<File | null>(null);
+  const [inputType, setInputType] = useState<'file' | 'text'>('file');
+  const [pastedText, setPastedText] = useState<string>('');
   const [summary, setSummary] = useState<string>('');
   const [isExtracting, setIsExtracting] = useState<boolean>(false);
   const [isSummarizing, setIsSummarizing] = useState<boolean>(false);
@@ -41,7 +43,8 @@ export default function App() {
   });
 
   const handleSummarize = async () => {
-    if (!file) return;
+    if (inputType === 'file' && !file) return;
+    if (inputType === 'text' && !pastedText.trim()) return;
     
     setIsExtracting(true);
     setSummary('');
@@ -49,12 +52,16 @@ export default function App() {
     
     try {
       let text = '';
-      if (file.type === 'application/pdf') {
-        text = await extractTextFromPdf(file);
-      } else if (file.type === 'text/plain') {
-        text = await file.text();
-      } else {
-        throw new Error('Unsupported file type');
+      if (inputType === 'file' && file) {
+        if (file.type === 'application/pdf') {
+          text = await extractTextFromPdf(file);
+        } else if (file.type === 'text/plain') {
+          text = await file.text();
+        } else {
+          throw new Error('Unsupported file type');
+        }
+      } else if (inputType === 'text') {
+        text = pastedText;
       }
 
       setIsExtracting(false);
@@ -79,6 +86,10 @@ export default function App() {
     navigator.clipboard.writeText(summary);
   };
 
+  const handleNotImplemented = () => {
+    alert(options.language === 'arabic' ? 'قريباً! هذه الميزة قيد التطوير.' : 'Coming soon! This feature is under development.');
+  };
+
   return (
     <div className="h-screen bg-[#F4F2EE] text-[#1A1A1A] font-sans flex flex-col overflow-hidden" dir={options.language === 'arabic' ? 'rtl' : 'ltr'}>
       {/* Header Navigation */}
@@ -86,13 +97,13 @@ export default function App() {
         <div className="flex items-center gap-8">
           <span className="text-2xl font-bold tracking-tighter">SciSumm.</span>
           <nav className="hidden md:flex gap-6 text-sm font-medium opacity-70">
-            <span className="cursor-pointer hover:opacity-100">{options.language === 'arabic' ? 'الأبحاث المؤرشفة' : 'Archived Papers'}</span>
-            <span className="cursor-pointer hover:opacity-100">{options.language === 'arabic' ? 'تنسيقات العروض' : 'Presentations'}</span>
-            <span className="cursor-pointer hover:opacity-100">{options.language === 'arabic' ? 'الإعدادات العلمية' : 'Settings'}</span>
+            <span onClick={handleNotImplemented} className="cursor-pointer hover:opacity-100">{options.language === 'arabic' ? 'الأبحاث المؤرشفة' : 'Archived Papers'}</span>
+            <span onClick={handleNotImplemented} className="cursor-pointer hover:opacity-100">{options.language === 'arabic' ? 'تنسيقات العروض' : 'Presentations'}</span>
+            <span onClick={handleNotImplemented} className="cursor-pointer hover:opacity-100">{options.language === 'arabic' ? 'الإعدادات العلمية' : 'Settings'}</span>
           </nav>
         </div>
         <div className="flex items-center gap-4">
-          <div className="w-8 h-8 rounded-full bg-black flex items-center justify-center text-white text-xs font-bold">DR</div>
+          <div onClick={handleNotImplemented} className="w-8 h-8 rounded-full bg-black flex items-center justify-center text-white text-xs font-bold cursor-pointer hover:bg-gray-800 transition-colors">DR</div>
         </div>
       </header>
 
@@ -109,32 +120,61 @@ export default function App() {
             
             <div className="mb-8">
               <label className="block text-xs font-bold mb-2 uppercase opacity-60">
-                 {options.language === 'arabic' ? 'تحميل الملف (PDF, TXT)' : 'Upload Document (PDF, TXT)'}
+                 {options.language === 'arabic' ? 'طريقة الإدخال' : 'Input Method'}
               </label>
-              <div 
-                {...getRootProps()} 
-                className={`border border-dashed border-[#A0A0A0] bg-white p-6 text-center rounded-sm cursor-pointer hover:bg-gray-50 transition-colors ${
-                  isDragActive ? 'bg-gray-100' : ''
-                }`}
-              >
-                <input {...getInputProps()} />
-                
-                {file ? (
-                  <div className="flex flex-col items-center gap-2">
-                    <CheckCircle2 size={24} className="text-black" />
-                    <p className="font-medium text-sm">{file.name}</p>
-                    <p className="text-[10px] opacity-50 mt-1">{(file.size / 1024 / 1024).toFixed(2)} MB</p>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center gap-2 text-[#1A1A1A] opacity-70">
-                    <UploadCloud size={24} strokeWidth={1.5} className="mb-2" />
-                    <p className="text-sm font-medium">
-                      {options.language === 'arabic' ? 'اضغط هنا أو اسحب الملف' : 'Click or drop file here'}
-                    </p>
-                    <p className="text-[10px] opacity-50 mt-1">Maximum 25 MB</p>
-                  </div>
-                )}
+              <div className="flex border border-black rounded-sm overflow-hidden text-sm mb-4">
+                <button
+                  onClick={() => setInputType('file')}
+                  className={`flex-1 py-2 font-bold transition-colors ${
+                    inputType === 'file' ? 'bg-black text-white' : 'bg-white text-black hover:bg-gray-50'
+                  }`}
+                >
+                  {options.language === 'arabic' ? 'تحميل ملف' : 'Upload File'}
+                </button>
+                <button
+                  onClick={() => setInputType('text')}
+                  className={`flex-1 py-2 font-bold border-inline-start border-black transition-colors ${
+                    inputType === 'text' ? 'bg-black text-white' : 'bg-white text-black hover:bg-gray-50'
+                  }`}
+                >
+                  {options.language === 'arabic' ? 'إدخال نص' : 'Paste Text'}
+                </button>
               </div>
+
+              {inputType === 'file' ? (
+                <div 
+                  {...getRootProps()} 
+                  className={`border border-dashed border-[#A0A0A0] bg-white p-6 text-center rounded-sm cursor-pointer hover:bg-gray-50 transition-colors ${
+                    isDragActive ? 'bg-gray-100' : ''
+                  }`}
+                >
+                  <input {...getInputProps()} />
+                  
+                  {file ? (
+                    <div className="flex flex-col items-center gap-2">
+                      <CheckCircle2 size={24} className="text-black" />
+                      <p className="font-medium text-sm">{file.name}</p>
+                      <p className="text-[10px] opacity-50 mt-1">{(file.size / 1024 / 1024).toFixed(2)} MB</p>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center gap-2 text-[#1A1A1A] opacity-70">
+                      <UploadCloud size={24} strokeWidth={1.5} className="mb-2" />
+                      <p className="text-sm font-medium">
+                        {options.language === 'arabic' ? 'اضغط هنا أو اسحب الملف (PDF, TXT)' : 'Click or drop file here (PDF, TXT)'}
+                      </p>
+                      <p className="text-[10px] opacity-50 mt-1">Maximum 25 MB</p>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <textarea
+                  value={pastedText}
+                  onChange={(e) => setPastedText(e.target.value)}
+                  placeholder={options.language === 'arabic' ? 'انسخ والصق النص المراد تلخيصه هنا...' : 'Paste the text you want to summarize here...'}
+                  className="w-full h-32 p-4 border border-[#A0A0A0] bg-white rounded-sm resize-none focus:outline-none focus:border-black text-sm text-gray-800 placeholder-opacity-50"
+                  dir={options.language === 'arabic' ? 'rtl' : 'ltr'}
+                />
+              )}
               
               {error && (
                 <div className="mt-3 p-3 bg-red-50 border border-red-200 text-red-700 text-xs flex gap-2 items-start rounded-sm">
@@ -199,7 +239,7 @@ export default function App() {
           <div className="mt-8">
             <button
               onClick={handleSummarize}
-              disabled={!file || isExtracting || isSummarizing}
+              disabled={(inputType === 'file' ? !file : !pastedText.trim()) || isExtracting || isSummarizing}
               className="w-full bg-black text-white py-4 font-bold flex items-center justify-center gap-2 hover:bg-opacity-90 transition-all disabled:bg-opacity-50 disabled:cursor-not-allowed rounded-sm"
             >
               {isExtracting ? (
