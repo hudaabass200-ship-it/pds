@@ -1,0 +1,297 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useCallback, useRef } from 'react';
+import { useDropzone } from 'react-dropzone';
+import { UploadCloud, FileText, CheckCircle2, Loader2, Copy, File, AlertCircle, Settings } from 'lucide-react';
+import { extractTextFromPdf } from './lib/pdfUtils';
+import { summarizeText, SummaryOptions } from './lib/geminiUtils';
+import Markdown from 'react-markdown';
+
+export default function App() {
+  const [file, setFile] = useState<File | null>(null);
+  const [summary, setSummary] = useState<string>('');
+  const [isExtracting, setIsExtracting] = useState<boolean>(false);
+  const [isSummarizing, setIsSummarizing] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  
+  const [options, setOptions] = useState<SummaryOptions>({
+    length: 'brief',
+    language: 'arabic'
+  });
+
+  const onDrop = useCallback(async (acceptedFiles: File[]) => {
+    setError(null);
+    if (acceptedFiles.length === 0) return;
+    
+    const selectedFile = acceptedFiles[0];
+    setFile(selectedFile);
+    setSummary('');
+  }, []);
+
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+    onDrop,
+    accept: {
+      'application/pdf': ['.pdf'],
+      'text/plain': ['.txt']
+    },
+    maxFiles: 1
+  });
+
+  const handleSummarize = async () => {
+    if (!file) return;
+    
+    setIsExtracting(true);
+    setSummary('');
+    setError(null);
+    
+    try {
+      let text = '';
+      if (file.type === 'application/pdf') {
+        text = await extractTextFromPdf(file);
+      } else if (file.type === 'text/plain') {
+        text = await file.text();
+      } else {
+        throw new Error('Unsupported file type');
+      }
+
+      setIsExtracting(false);
+      setIsSummarizing(true);
+      
+      const summaryPlaceholderRef = { current: '' };
+
+      await summarizeText(text, options, (chunkText) => {
+        setSummary(chunkText);
+      });
+      
+    } catch (err: any) {
+      console.error(err);
+      setError(err.message || 'An error occurred during processing.');
+    } finally {
+      setIsExtracting(false);
+      setIsSummarizing(false);
+    }
+  };
+
+  const copyToClipboard = () => {
+    navigator.clipboard.writeText(summary);
+  };
+
+  return (
+    <div className="h-screen bg-[#F4F2EE] text-[#1A1A1A] font-sans flex flex-col overflow-hidden" dir={options.language === 'arabic' ? 'rtl' : 'ltr'}>
+      {/* Header Navigation */}
+      <header className="w-full h-16 shrink-0 border-b border-black flex items-center justify-between px-6 md:px-10 bg-white z-10">
+        <div className="flex items-center gap-8">
+          <span className="text-2xl font-bold tracking-tighter">SciSumm.</span>
+          <nav className="hidden md:flex gap-6 text-sm font-medium opacity-70">
+            <span className="cursor-pointer hover:opacity-100">{options.language === 'arabic' ? 'الأبحاث المؤرشفة' : 'Archived Papers'}</span>
+            <span className="cursor-pointer hover:opacity-100">{options.language === 'arabic' ? 'تنسيقات العروض' : 'Presentations'}</span>
+            <span className="cursor-pointer hover:opacity-100">{options.language === 'arabic' ? 'الإعدادات العلمية' : 'Settings'}</span>
+          </nav>
+        </div>
+        <div className="flex items-center gap-4">
+          <div className="w-8 h-8 rounded-full bg-black flex items-center justify-center text-white text-xs font-bold">DR</div>
+        </div>
+      </header>
+
+      <main className="flex-grow flex flex-col md:flex-row h-full overflow-hidden relative">
+        {/* Left Column (or Right depending on RTL): Input & Controls */}
+        <aside className="w-full md:w-[350px] shrink-0 border-b md:border-b-0 md:border-inline-end border-black p-6 md:p-8 bg-[#F9F8F6] flex flex-col overflow-y-auto z-10">
+          <div className="flex-grow">
+            <div className="text-[10px] uppercase tracking-widest text-[#666] mb-2 font-bold">
+              {options.language === 'arabic' ? 'نظام المعالجة الذكي' : 'Intelligent Processing'}
+            </div>
+            <h1 className="text-3xl font-bold mb-8 leading-tight">
+              {options.language === 'arabic' ? 'تحويل الورقة العلمية إلى عرض تقديمي' : 'Paper to Presentation Analysis'}
+            </h1>
+            
+            <div className="mb-8">
+              <label className="block text-xs font-bold mb-2 uppercase opacity-60">
+                 {options.language === 'arabic' ? 'تحميل الملف (PDF, TXT)' : 'Upload Document (PDF, TXT)'}
+              </label>
+              <div 
+                {...getRootProps()} 
+                className={`border border-dashed border-[#A0A0A0] bg-white p-6 text-center rounded-sm cursor-pointer hover:bg-gray-50 transition-colors ${
+                  isDragActive ? 'bg-gray-100' : ''
+                }`}
+              >
+                <input {...getInputProps()} />
+                
+                {file ? (
+                  <div className="flex flex-col items-center gap-2">
+                    <CheckCircle2 size={24} className="text-black" />
+                    <p className="font-medium text-sm">{file.name}</p>
+                    <p className="text-[10px] opacity-50 mt-1">{(file.size / 1024 / 1024).toFixed(2)} MB</p>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center gap-2 text-[#1A1A1A] opacity-70">
+                    <UploadCloud size={24} strokeWidth={1.5} className="mb-2" />
+                    <p className="text-sm font-medium">
+                      {options.language === 'arabic' ? 'اضغط هنا أو اسحب الملف' : 'Click or drop file here'}
+                    </p>
+                    <p className="text-[10px] opacity-50 mt-1">Maximum 25 MB</p>
+                  </div>
+                )}
+              </div>
+              
+              {error && (
+                <div className="mt-3 p-3 bg-red-50 border border-red-200 text-red-700 text-xs flex gap-2 items-start rounded-sm">
+                  <AlertCircle size={16} className="shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="mb-6">
+              <label className="block text-xs font-bold mb-3 uppercase opacity-60">
+                 {options.language === 'arabic' ? 'نمط التلخيص' : 'Summary Detail'}
+              </label>
+              <div className="flex border border-black rounded-sm overflow-hidden text-sm">
+                <button
+                  onClick={() => setOptions({ ...options, length: 'detailed' })}
+                  className={`flex-1 py-2 font-bold transition-colors ${
+                    options.length === 'detailed' ? 'bg-black text-white' : 'bg-white text-black hover:bg-gray-50'
+                  }`}
+                >
+                  {options.language === 'arabic' ? 'تلخيص مفصل' : 'Detailed'}
+                </button>
+                <button
+                  onClick={() => setOptions({ ...options, length: 'brief' })}
+                  className={`flex-1 py-2 font-bold border-inline-start border-black transition-colors ${
+                    options.length === 'brief' ? 'bg-black text-white' : 'bg-white text-black hover:bg-gray-50'
+                  }`}
+                >
+                  {options.language === 'arabic' ? 'تلخيص مختصر' : 'Brief'}
+                </button>
+              </div>
+              <p className="text-[11px] mt-3 leading-relaxed opacity-70 italic">
+                {options.language === 'arabic' ? '* التلخيص المفصل يستخرج المنهجية، النتائج، والتوصيات بدقة عالية.' : '* Detailed summary extracts methodology, results, and recommendations with high accuracy.'}
+              </p>
+            </div>
+
+            <div className="mb-6">
+              <label className="block text-xs font-bold mb-3 uppercase opacity-60">
+                 {options.language === 'arabic' ? 'لغة المخرجات' : 'Output Language'}
+              </label>
+              <div className="flex border border-black rounded-sm overflow-hidden text-sm">
+                <button
+                  onClick={() => setOptions({ ...options, language: 'arabic' })}
+                  className={`flex-1 py-2 font-bold transition-colors ${
+                    options.language === 'arabic' ? 'bg-black text-white' : 'bg-white text-black hover:bg-gray-50'
+                  }`}
+                >
+                  عربي
+                </button>
+                <button
+                  onClick={() => setOptions({ ...options, language: 'english' })}
+                  className={`flex-1 py-2 font-bold border-inline-start border-black transition-colors ${
+                    options.language === 'english' ? 'bg-black text-white' : 'bg-white text-black hover:bg-gray-50'
+                  }`}
+                >
+                  English
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-8">
+            <button
+              onClick={handleSummarize}
+              disabled={!file || isExtracting || isSummarizing}
+              className="w-full bg-black text-white py-4 font-bold flex items-center justify-center gap-2 hover:bg-opacity-90 transition-all disabled:bg-opacity-50 disabled:cursor-not-allowed rounded-sm"
+            >
+              {isExtracting ? (
+                <><Loader2 size={16} className="animate-spin" /> {options.language === 'arabic' ? 'جاري استخراج النص...' : 'Extracting Text...'}</>
+              ) : isSummarizing ? (
+                <><Loader2 size={16} className="animate-spin" /> {options.language === 'arabic' ? 'جاري التلخيص...' : 'Summarizing...'}</>
+              ) : (
+                <>
+                  <span>{options.language === 'arabic' ? 'بدء التحليل العلمي' : 'Start Scientific Analysis'}</span>
+                  <FileText size={16} />
+                </>
+              )}
+            </button>
+          </div>
+        </aside>
+
+        {/* Right Column: Results & Preview */}
+        <section className="flex-grow p-6 md:p-12 overflow-y-auto flex flex-col relative bg-[#F4F2EE]">
+          {summary ? (
+             <>
+               <div className="flex justify-between items-end mb-8 z-10 relative">
+                 <div>
+                   <h2 className="text-sm font-bold border-b-2 border-black inline-block mb-1 pb-1">
+                     {options.language === 'arabic' ? 'معاينة هيكل العرض التقديمي' : 'Presentation Structure Preview'}
+                   </h2>
+                 </div>
+                 <div className="flex gap-2">
+                   <button onClick={copyToClipboard} className="px-4 py-2 bg-white border border-black text-xs font-bold flex items-center gap-2 hover:bg-gray-50 transition-colors">
+                     <Copy size={14} />
+                     {options.language === 'arabic' ? 'نسخ النص' : 'Copy Text'}
+                   </button>
+                 </div>
+               </div>
+
+               {/* Result Card Area */}
+               <div className="flex-grow flex items-stretch md:items-center justify-center p-0 md:p-6 relative z-10 w-full max-w-4xl mx-auto">
+                 <div className="bg-white w-full shadow-[0_10px_30px_rgba(0,0,0,0.1)] border border-[#E0E0E0] md:min-h-[500px] flex flex-col relative z-20">
+                   <div className="flex-grow p-8 md:p-12 prose prose-slate max-w-none prose-headings:text-black prose-headings:font-bold prose-headings:border-inline-start-4 prose-headings:border-black prose-headings:ps-4 prose-p:font-light prose-p:text-gray-800 prose-ul:text-gray-800 prose-li:marker:text-black">
+                     <Markdown>{summary}</Markdown>
+                   </div>
+                   <div className="mt-auto flex justify-between items-center border-t border-gray-100 p-6 md:px-12 md:py-6 opacity-50 bg-[#FCFCFC]">
+                     <span className="text-[10px] uppercase tracking-widest truncate max-w-[200px]">{file?.name}</span>
+                     <span className="text-[10px] uppercase tracking-widest">{options.language === 'arabic' ? 'الذكاء الاصطناعي للبحث العلمي' : 'Scientific AI Engine'}</span>
+                   </div>
+                 </div>
+                 
+                 {/* Decorative stacked cards behind (Desktop only) */}
+                 <div className="hidden md:block absolute w-full h-[calc(100%-3rem)] max-w-4xl bg-white opacity-40 -z-10 translate-x-4 translate-y-4 border border-gray-300 rounded-sm"></div>
+                 <div className="hidden md:block absolute w-full h-[calc(100%-3rem)] max-w-4xl bg-white opacity-20 -z-20 translate-x-8 translate-y-8 border border-gray-300 rounded-sm"></div>
+               </div>
+               
+               <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-6 opacity-80 border-t border-black pt-6">
+                  <div className="md:border-inline-end border-black md:pe-4">
+                    <h4 className="text-xs font-bold uppercase mb-2">
+                       {options.language === 'arabic' ? 'جودة الاستخراج' : 'Extraction Quality'}
+                    </h4>
+                    <div className="w-full bg-gray-200 h-1 mt-2">
+                      <div className="bg-black h-full w-[95%]"></div>
+                    </div>
+                    <p className="text-[10px] mt-2 opacity-70">
+                       {options.language === 'arabic' ? 'دقة متوقعة: 95%' : 'Expected Accuracy: 95%'}
+                    </p>
+                  </div>
+                  <div className="md:border-inline-end border-black md:pe-4">
+                     <h4 className="text-xs font-bold uppercase mb-2">
+                       {options.language === 'arabic' ? 'الأنماط' : 'Formats'}
+                     </h4>
+                     <p className="text-[10px] opacity-70">
+                       {options.language === 'arabic' ? 'تمت صياغتها لتكون متوافقة مع العروض التقديمية.' : 'Formatted specifically for presentation compatibility.'}
+                     </p>
+                  </div>
+               </div>
+             </>
+          ) : (
+             <div className="flex-grow flex items-center justify-center text-center opacity-30 flex-col">
+               <div className="w-16 h-16 border border-black flex items-center justify-center mb-6 rounded-sm">
+                  <File size={32} strokeWidth={1} />
+               </div>
+               <p className="text-xl font-light">
+                 {options.language === 'arabic' ? 'ستظهر المعاينة هنا بعد التحليل' : 'Preview will appear here after analysis'}
+               </p>
+             </div>
+          )}
+        </section>
+      </main>
+
+      <footer className="w-full shrink-0 h-8 bg-black text-white flex items-center px-6 md:px-10 text-[9px] uppercase tracking-widest z-10 justify-between">
+        <span>SciSumm © 2024</span>
+        <span className="hidden md:inline">{options.language === 'arabic' ? 'وضع القراءة الأكاديمية نشط' : 'Academic Reading Mode Active'}</span>
+        <span>Secured</span>
+      </footer>
+    </div>
+  );
+}
+

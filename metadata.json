@@ -1,0 +1,6 @@
+{
+  "name": "SciSumm",
+  "description": "A professional scientific document summarizer that extracts text from PDFs or TXTs and generates structured, academic summaries suitable for presentations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
