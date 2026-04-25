@@ -3,6 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 export type SummaryOptions = {
   length: 'brief' | 'detailed';
   language: 'arabic' | 'english';
+  focusArea?: string;
 };
 
 export async function summarizeText(text: string, options: SummaryOptions, onStream: (text: string) => void): Promise<string> {
@@ -20,12 +21,16 @@ export async function summarizeText(text: string, options: SummaryOptions, onStr
     ? 'You MUST respond in professional, academic Arabic (Fusha).'
     : 'You MUST respond in professional, academic English.';
 
+  const focusInstruction = options.focusArea && options.focusArea.trim() !== ''
+    ? `\nCRITICAL: Pay special attention to and focus the summary heavily on the following topic/area: "${options.focusArea}". Ensure this specific aspect is thoroughly covered based on the provided text.`
+    : '';
+
   const systemInstruction = `You are an expert scientific researcher and academic summarizer. 
 Your task is to summarize the provided academic or scientific text.
 Make the summary suitable for inclusion in a formal scientific presentation.
 Use professional terminology, clear structure, and academic tone.
 ${lengthInstruction}
-${languageInstruction}
+${languageInstruction}${focusInstruction}
 
 Ensure the output is well-structured, possibly using bullet points for key findings if appropriate, and is ready to be pasted directly into presentation slides.`;
 

@@ -5,10 +5,18 @@
 
 import React, { useState, useCallback, useRef } from 'react';
 import { useDropzone } from 'react-dropzone';
-import { UploadCloud, FileText, CheckCircle2, Loader2, Copy, File, AlertCircle, Settings } from 'lucide-react';
+import { UploadCloud, FileText, CheckCircle2, Loader2, Copy, File, AlertCircle, Settings, Trash2, X, History } from 'lucide-react';
 import { extractTextFromPdf } from './lib/pdfUtils';
 import { summarizeText, SummaryOptions } from './lib/geminiUtils';
 import Markdown from 'react-markdown';
+
+export interface HistoryRecord {
+  id: string;
+  date: string;
+  title: string;
+  summary: string;
+  options: SummaryOptions;
+}
 
 export default function App() {
   const [file, setFile] = useState<File | null>(null);
@@ -17,12 +25,41 @@ export default function App() {
   const [summary, setSummary] = useState<string>('');
   const [isExtracting, setIsExtracting] = useState<boolean>(false);
   const [isSummarizing, setIsSummarizing] = useState<boolean>(false);
+  const [isCopied, setIsCopied] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  
+  const [history, setHistory] = useState<HistoryRecord[]>([]);
+  const [showHistory, setShowHistory] = useState<boolean>(false);
   
   const [options, setOptions] = useState<SummaryOptions>({
     length: 'brief',
-    language: 'arabic'
+    language: 'arabic',
+    focusArea: ''
   });
+
+  React.useEffect(() => {
+    const saved = localStorage.getItem('scisumm_history');
+    if (saved) {
+      try {
+        setHistory(JSON.parse(saved));
+      } catch (e) {
+        console.error('Failed to load history', e);
+      }
+    }
+  }, []);
+
+  const saveToHistory = (newSummary: string, currentOptions: SummaryOptions) => {
+    const newRecord: HistoryRecord = {
+      id: Date.now().toString(),
+      date: new Date().toISOString(),
+      title: inputType === 'file' ? (file?.name || 'Document') : (pastedText.slice(0, 30) + (pastedText.length > 30 ? '...' : '') || 'Text Input'),
+      summary: newSummary,
+      options: { ...currentOptions }
+    };
+    const updated = [newRecord, ...history];
+    setHistory(updated);
+    localStorage.setItem('scisumm_history', JSON.stringify(updated));
+  };
 
   const onDrop = useCallback(async (acceptedFiles: File[]) => {
     setError(null);
@@ -69,9 +106,11 @@ export default function App() {
       
       const summaryPlaceholderRef = { current: '' };
 
-      await summarizeText(text, options, (chunkText) => {
+      const finalSummary = await summarizeText(text, options, (chunkText) => {
         setSummary(chunkText);
       });
+      
+      saveToHistory(finalSummary, options);
       
     } catch (err: any) {
       console.error(err);
@@ -82,8 +121,28 @@ export default function App() {
     }
   };
 
-  const copyToClipboard = () => {
-    navigator.clipboard.writeText(summary);
+  const copyToClipboard = async () => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(summary);
+      } else {
+        const textArea = document.createElement("textarea");
+        textArea.value = summary;
+        textArea.style.top = "0";
+        textArea.style.left = "0";
+        textArea.style.position = "fixed";
+        document.body.appendChild(textArea);
+        textArea.focus();
+        textArea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textArea);
+      }
+      setIsCopied(true);
+      setTimeout(() => setIsCopied(false), 2000);
+    } catch (err) {
+      console.error('Failed to copy text: ', err);
+      alert(options.language === 'arabic' ? 'فشل نسخ النص.' : 'Failed to copy text.');
+    }
   };
 
   const handleNotImplemented = () => {
@@ -97,7 +156,7 @@ export default function App() {
         <div className="flex items-center gap-8">
           <span className="text-2xl font-bold tracking-tighter">SciSumm.</span>
           <nav className="hidden md:flex gap-6 text-sm font-medium opacity-70">
-            <span onClick={handleNotImplemented} className="cursor-pointer hover:opacity-100">{options.language === 'arabic' ? 'الأبحاث المؤرشفة' : 'Archived Papers'}</span>
+            <span onClick={() => setShowHistory(true)} className="cursor-pointer hover:opacity-100 flex items-center gap-1"><History size={16} /> {options.language === 'arabic' ? 'الأبحاث المؤرشفة' : 'Archived Papers'}</span>
             <span onClick={handleNotImplemented} className="cursor-pointer hover:opacity-100">{options.language === 'arabic' ? 'تنسيقات العروض' : 'Presentations'}</span>
             <span onClick={handleNotImplemented} className="cursor-pointer hover:opacity-100">{options.language === 'arabic' ? 'الإعدادات العلمية' : 'Settings'}</span>
           </nav>
@@ -167,13 +226,24 @@ export default function App() {
                   )}
                 </div>
               ) : (
-                <textarea
-                  value={pastedText}
-                  onChange={(e) => setPastedText(e.target.value)}
-                  placeholder={options.language === 'arabic' ? 'انسخ والصق النص المراد تلخيصه هنا...' : 'Paste the text you want to summarize here...'}
-                  className="w-full h-32 p-4 border border-[#A0A0A0] bg-white rounded-sm resize-none focus:outline-none focus:border-black text-sm text-gray-800 placeholder-opacity-50"
-                  dir={options.language === 'arabic' ? 'rtl' : 'ltr'}
-                />
+                <div className="relative">
+                  <textarea
+                    value={pastedText}
+                    onChange={(e) => setPastedText(e.target.value)}
+                    placeholder={options.language === 'arabic' ? 'انسخ والصق النص المراد تلخيصه هنا...' : 'Paste the text you want to summarize here...'}
+                    className="w-full h-32 p-4 border border-[#A0A0A0] bg-white rounded-sm resize-none focus:outline-none focus:border-black text-sm text-gray-800 placeholder-opacity-50"
+                    dir={options.language === 'arabic' ? 'rtl' : 'ltr'}
+                  />
+                  {pastedText && (
+                    <button
+                      onClick={() => setPastedText('')}
+                      className={`absolute bottom-3 ${options.language === 'arabic' ? 'left-3' : 'right-3'} p-1.5 bg-gray-100 hover:bg-gray-200 text-gray-600 hover:text-black transition-colors rounded-sm flex items-center justify-center`}
+                      title={options.language === 'arabic' ? 'مسح النص' : 'Clear text'}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
               )}
               
               {error && (
@@ -234,6 +304,20 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            <div className="mb-6 border-t border-gray-200 pt-6">
+              <label className="block text-xs font-bold mb-3 uppercase opacity-60">
+                 {options.language === 'arabic' ? 'التركيز على عنصر معين (اختياري)' : 'Focus Area (Optional)'}
+              </label>
+              <input
+                type="text"
+                value={options.focusArea || ''}
+                onChange={(e) => setOptions({ ...options, focusArea: e.target.value })}
+                placeholder={options.language === 'arabic' ? 'مثال: المنهجية، النتائج، جزء محدد...' : 'e.g., Methodology, Results, specific topic...'}
+                className="w-full p-3 border border-[#A0A0A0] bg-white rounded-sm focus:outline-none focus:border-black text-sm text-gray-800 placeholder-opacity-50"
+                dir={options.language === 'arabic' ? 'rtl' : 'ltr'}
+              />
+            </div>
           </div>
 
           <div className="mt-8">
@@ -268,8 +352,10 @@ export default function App() {
                  </div>
                  <div className="flex gap-2">
                    <button onClick={copyToClipboard} className="px-4 py-2 bg-white border border-black text-xs font-bold flex items-center gap-2 hover:bg-gray-50 transition-colors">
-                     <Copy size={14} />
-                     {options.language === 'arabic' ? 'نسخ النص' : 'Copy Text'}
+                     {isCopied ? <CheckCircle2 size={14} className="text-emerald-600" /> : <Copy size={14} />}
+                     {isCopied 
+                       ? (options.language === 'arabic' ? 'تم النسخ!' : 'Copied!')
+                       : (options.language === 'arabic' ? 'نسخ النص' : 'Copy Text')}
                    </button>
                  </div>
                </div>
@@ -331,6 +417,71 @@ export default function App() {
         <span className="hidden md:inline">{options.language === 'arabic' ? 'وضع القراءة الأكاديمية نشط' : 'Academic Reading Mode Active'}</span>
         <span>Secured</span>
       </footer>
+
+      {showHistory && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+          <div className="bg-white w-full max-w-3xl h-[80vh] flex flex-col shadow-2xl overflow-hidden rounded-sm border border-black">
+            <div className="flex items-center justify-between p-6 border-b border-black shrink-0">
+              <h2 className="text-xl font-bold flex items-center gap-2">
+                <History size={20} />
+                {options.language === 'arabic' ? 'الأبحاث المؤرشفة' : 'Archived Papers'}
+              </h2>
+              <button 
+                onClick={() => setShowHistory(false)}
+                className="p-2 hover:bg-gray-100 transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            
+            <div className="flex-grow overflow-y-auto p-6 bg-[#F9F8F6]">
+              {history.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-center opacity-40 flex-col">
+                  <History size={48} strokeWidth={1} className="mb-4" />
+                  <p className="text-lg">{options.language === 'arabic' ? 'لا يوجد أبحاث مؤرشفة' : 'No archived papers found'}</p>
+                </div>
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2">
+                  {history.map((record) => (
+                    <div 
+                      key={record.id} 
+                      className="bg-white border border-black hover:bg-gray-50 transition-colors cursor-pointer p-5 flex flex-col"
+                      onClick={() => {
+                        setSummary(record.summary);
+                        setOptions(record.options);
+                        setInputType('text'); // Ensure it doesn't complain about file on next click
+                        setFile(null);
+                        setPastedText(record.title); // just to show something
+                        setShowHistory(false);
+                      }}
+                    >
+                      <div className="flex justify-between items-start mb-2">
+                        <h3 className="font-bold text-sm truncate pr-2 max-w-[80%]" title={record.title}>{record.title}</h3>
+                        <span className="text-[10px] bg-gray-100 px-2 py-1 rounded-sm shrink-0">
+                          {new Date(record.date).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <p className="text-xs text-gray-500 line-clamp-3 leading-relaxed opacity-70 mb-4 flex-grow">
+                        {record.summary.replace(/[#*`_]/g, '')}
+                      </p>
+                      
+                      <div className="flex gap-2 text-[10px] mt-auto border-t border-gray-100 pt-3">
+                        <span className="px-2 py-0.5 bg-gray-100 uppercase tracking-wider">{record.options.language === 'arabic' ? 'عربي' : 'EN'}</span>
+                        <span className="px-2 py-0.5 bg-gray-100 uppercase tracking-wider">{record.options.length}</span>
+                        {record.options.focusArea && (
+                          <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 capitalize truncate max-w-[100px]" title={record.options.focusArea}>
+                            Focus: {record.options.focusArea}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
